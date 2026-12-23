@@ -302,7 +302,11 @@ export function useDragAndDrop({
         // Check if near right edge and not on last page
         else if (e.clientX > screenWidth - EDGE_ZONE && curPage < pages - 1) {
           pageSwitchTimerRef.current = window.setTimeout(() => {
-            setCurrentPage(Math.min(pages - 1, currentPageRef.current + 1));
+            // The catalog or grid size can change during the 500 ms delay.
+            const pageCount = Math.ceil(itemsRef.current.length / appsPerPageRef.current);
+            if (!isFilteringRef.current && currentPageRef.current + 1 < pageCount) {
+              setCurrentPage(currentPageRef.current + 1);
+            }
             pageSwitchTimerRef.current = null;
           }, 500);
         }

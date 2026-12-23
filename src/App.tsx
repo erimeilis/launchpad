@@ -243,8 +243,9 @@ function App() {
 
   useEffect(() => {
     const lastPage = Math.max(0, totalPages - 1);
-    setCurrentPage((page) => Math.min(lastPage, Math.max(0, page)));
-  }, [totalPages]);
+    if (currentPage > lastPage) setCurrentPage(lastPage);
+    else if (currentPage < 0) setCurrentPage(0);
+  }, [currentPage, totalPages]);
 
   // Settings modal helpers
   const isAnySettingsOpen =
