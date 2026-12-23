@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import "./App.css";
 
 // Type imports
-import type { GridSettings as GridSettingsType, Tag, App } from "./types";
+import type { GridSettings as GridSettingsType, Tag, App, Folder } from "./types";
 import { isFolder } from "./types";
 
 // Constants
@@ -182,18 +182,6 @@ function App() {
     currentPage,
     setCurrentPage,
     appsPerPage: APPS_PER_PAGE,
-    filteredItems: searchQuery
-      ? items.filter((item) => {
-          if (isFolder(item)) {
-            return (
-              item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-              item.apps.some((app) => app.name.toLowerCase().includes(searchQuery.toLowerCase()))
-            );
-          } else {
-            return item.name.toLowerCase().includes(searchQuery.toLowerCase());
-          }
-        })
-      : items,
     isFiltering: !!searchQuery || !!selectedTag,
     gridSettings,
     saveItemOrder,
@@ -252,6 +240,12 @@ function App() {
   const startIndex = currentPage * APPS_PER_PAGE;
   const endIndex = startIndex + APPS_PER_PAGE;
   const currentItems = searchQuery ? displayItems : displayItems.slice(startIndex, endIndex);
+
+  useEffect(() => {
+    const lastPage = Math.max(0, totalPages - 1);
+    if (currentPage > lastPage) setCurrentPage(lastPage);
+    else if (currentPage < 0) setCurrentPage(0);
+  }, [currentPage, totalPages]);
 
   // Settings modal helpers
   const isAnySettingsOpen =
@@ -341,6 +335,13 @@ function App() {
 
       const newItems = mergeAppsAndFolders(appsWithTags, updatedFolders);
       setItems(newItems);
+      setOpenFolder((current) => {
+        if (!current) return null;
+        return newItems.find((item): item is Folder => isFolder(item) && item.id === current.id) ?? null;
+      });
+    } else {
+      setItems([]);
+      setOpenFolder(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apps, folders, tagAssignments]);
@@ -409,6 +410,7 @@ function App() {
       .sort((a, b) => b.count - a.count);
 
     setAvailableTags(tags);
+    setSelectedTag((key) => tags.some((tag) => tag.key === key) ? key : null);
   }, [items, customTags]);
 
   // Close context menus on click outside
@@ -716,21 +718,12 @@ function App() {
       JSON.stringify(updatedCustomTags),
     );
 
-    // Remove tag from all apps
-    setItems((prevItems) =>
-      prevItems.map((item) => {
-        if (!isFolder(item)) {
-          const app = item as App;
-          if (app.tags?.includes(tagKey)) {
-            return {
-              ...app,
-              tags: app.tags.filter((t) => t !== tagKey),
-            };
-          }
-        }
-        return item;
-      }),
+    // Keep explicit empty assignments: otherwise auto-tagging restores them on a rescan.
+    const assignments = Object.fromEntries(
+      Object.entries(tagAssignments).map(([id, keys]) => [id, keys.filter((key) => key !== tagKey)]),
     );
+    setTagAssignments(assignments);
+    localStorage.setItem("launchpad-tag-assignments", JSON.stringify(assignments));
 
     // Clear selected tag if it was the deleted one
     if (selectedTag === tagKey) {
@@ -997,9 +990,7 @@ function App() {
               setTagAssignments({});
               localStorage.removeItem("launchpad-tag-assignments");
 
-              // Clear folders to remove old cached tags
-              localStorage.removeItem("launchpad-folders");
-              setFolders([]);
+              setSelectedTag(null);
 
               // Reload apps to get fresh auto-tags from Rust
               loadApps();

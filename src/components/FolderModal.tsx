@@ -26,7 +26,7 @@ export function FolderModal({
                                 onMouseDown,
                             }: FolderModalProps) {
     return (
-        <Modal onClose={onClose} maxWidth="500px" padding="p-6" className="min-w-[320px]">
+        <Modal onClose={onClose} maxWidth="500px" padding="p-6" className="folder-content min-w-[320px]">
             <div className="flex items-center gap-3 mb-5">
                 <input
                     type="text"
