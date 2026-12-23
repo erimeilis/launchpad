@@ -167,3 +167,39 @@ test("10 StrictMode re-mount does not duplicate catalog subscriptions", async ()
   await mount([a], {}, true);
   assert.equal(events.get("apps-changed").size, 1);
 });
+
+test("guard: shrinking the catalog cancels an already armed edge switch", async () => {
+  await mount(many);
+  await mouse(icon("App0"), "mousedown");
+  await mouse($(".launchpad"), "mousemove", 400);
+  await mouse($(".launchpad"), "mousemove", window.innerWidth - 1);
+  await scan(many.slice(0, 1));
+  assert.ok(icon("App0"));
+  await act(async () => wait(550));
+  await mouse($(".launchpad"), "mouseup", 400);
+  assert.ok(icon("App0"), "the remaining app must be visible after the delayed edge switch");
+});
+test("guard: a cancelled reset preserves tags as well as folders", async () => {
+  await mount([a, b], { ...saved, "tag-assignments": { Alpha: ["dev-tools"], Beta: [] } });
+  const confirm = globalThis.confirm;
+  try {
+    globalThis.confirm = () => false;
+    await mouse($(".launchpad"), "contextmenu");
+    await click(button("contextMenu.resetAllTags"));
+    assert.deepEqual(read("folders"), saved.folders);
+    assert.deepEqual(read("tag-assignments"), { Alpha: ["dev-tools"], Beta: [] });
+  } finally {
+    globalThis.confirm = confirm;
+  }
+});
+test("guard: a completely empty scan clears the folder and permits recovery", async () => {
+  await mount([a, b], saved);
+  await click(icon("Tools"));
+  await scan([]);
+  assert.equal(!!icon("Alpha"), false);
+  await scan([a, b]);
+  assert.ok(icon("Tools"));
+  assert.equal(!!icon("Alpha"), false);
+  await click(icon("Tools"));
+  assert.ok(icon("Beta"));
+});
