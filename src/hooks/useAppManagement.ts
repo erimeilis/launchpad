@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import type { App, Folder, LaunchpadItem } from "../types";
 import { isFolder } from "../types";
 
@@ -30,7 +30,7 @@ export function useAppManagement() {
    * 1. First, get apps quickly without icons
    * 2. Then, load icons in parallel via events
    */
-  async function loadApps() {
+  async function scanApps() {
     try {
       setLoading(true);
       setIconsLoading(true);
@@ -75,45 +75,37 @@ export function useAppManagement() {
     });
   }, []);
 
-  // Track if we're currently reloading to prevent concurrent reloads
-  const isReloadingRef = useRef(false);
+  // Serialize scans, coalescing changes during a scan into one trailing refresh.
+  const scanning = useRef(false);
+  const pending = useRef(false);
 
-  // Set up event listeners for progressive icon loading and app changes
-  useEffect(() => {
-    let unlistenIcons: UnlistenFn | null = null;
-    let unlistenComplete: UnlistenFn | null = null;
-    let unlistenAppsChanged: UnlistenFn | null = null;
-
-    async function setupListeners() {
-      // Listen for batched icon updates
-      unlistenIcons = await listen<IconUpdate[]>("icons-loaded", (event) => {
-        handleIconUpdates(event.payload);
-      });
-
-      // Listen for completion
-      unlistenComplete = await listen("icons-complete", () => {
-        setIconsLoading(false);
-      });
-
-      // Listen for app changes (new apps installed, apps removed)
-      unlistenAppsChanged = await listen("apps-changed", () => {
-        console.log("[useAppManagement] Apps changed, reloading...");
-        // Prevent concurrent reloads
-        if (!isReloadingRef.current) {
-          isReloadingRef.current = true;
-          loadApps().finally(() => {
-            isReloadingRef.current = false;
-          });
-        }
-      });
+  async function loadApps() {
+    if (scanning.current) {
+      pending.current = true;
+      return;
     }
+    scanning.current = true;
+    try {
+      do {
+        pending.current = false;
+        await scanApps();
+      } while (pending.current);
+    } finally {
+      scanning.current = false;
+    }
+  }
 
-    setupListeners();
-
+  useEffect(() => {
+    const subscriptions = [
+      listen<IconUpdate[]>("icons-loaded", (event) => handleIconUpdates(event.payload)),
+      listen("icons-complete", () => setIconsLoading(false)),
+      listen("apps-changed", () => { void loadApps(); }),
+    ];
     return () => {
-      if (unlistenIcons) unlistenIcons();
-      if (unlistenComplete) unlistenComplete();
-      if (unlistenAppsChanged) unlistenAppsChanged();
+      // Registration can finish after StrictMode has already unmounted the effect.
+      for (const subscription of subscriptions) {
+        void subscription.then((unlisten) => unlisten()).catch(console.error);
+      }
     };
   }, [handleIconUpdates]);
 
@@ -198,7 +190,8 @@ export function useAppManagement() {
     const updatedFolders = [...folders];
 
     // Create System folder if we have system apps and folder doesn't exist
-    if (systemApps.length > 0 && !folders.find((f) => f.id === "folder-system")) {
+    if (systemApps.length > 0 && !folders.some((f) => f.id === "folder-system") &&
+        !localStorage.getItem("launchpad-dismissed-folder-system")) {
       updatedFolders.push({
         id: "folder-system",
         name: "System",
@@ -207,7 +200,8 @@ export function useAppManagement() {
     }
 
     // Create Utilities folder if we have utility apps and folder doesn't exist
-    if (utilityApps.length > 0 && !folders.find((f) => f.id === "folder-utilities")) {
+    if (utilityApps.length > 0 && !folders.some((f) => f.id === "folder-utilities") &&
+        !localStorage.getItem("launchpad-dismissed-folder-utilities")) {
       updatedFolders.push({
         id: "folder-utilities",
         name: "Utilities",

@@ -13,7 +13,6 @@ interface UseDragAndDropProps {
   currentPage: number;
   setCurrentPage: (page: number) => void;
   appsPerPage: number;
-  filteredItems: LaunchpadItem[];
   isFiltering: boolean; // True when tag filter or search is active
   gridSettings: { rows: number; cols: number };
   saveItemOrder: (items: LaunchpadItem[]) => void;
@@ -34,7 +33,6 @@ export function useDragAndDrop({
   currentPage,
   setCurrentPage,
   appsPerPage,
-  filteredItems,
   isFiltering,
   gridSettings,
   saveItemOrder,
@@ -259,10 +257,8 @@ export function useDragAndDrop({
 
       const mdPos = mouseDownPosRef.current;
       const mdItem = mouseDownItemRef.current;
-      const dragging = isDraggingRef.current;
-      const dragIdx = draggedIndexRef.current;
 
-      if (mdPos && mdItem && !dragging && !isFilteringRef.current) {
+      if (mdPos && mdItem && !isDraggingRef.current && !isFilteringRef.current) {
         const dx = Math.abs(e.clientX - mdPos.x);
         const dy = Math.abs(e.clientY - mdPos.y);
 
@@ -278,7 +274,8 @@ export function useDragAndDrop({
       }
 
       // Update preview position while dragging
-      if (dragging && dragIdx !== null && dragIdx !== -1) {
+      const dragIdx = draggedIndexRef.current;
+      if (isDraggingRef.current && dragIdx !== null && dragIdx !== -1) {
         const elementsAtPoint = document.elementsFromPoint(e.clientX, e.clientY);
         const curPage = currentPageRef.current;
         const curItems = itemsRef.current;
@@ -287,7 +284,7 @@ export function useDragAndDrop({
         const EDGE_ZONE = 100;
         const screenWidth = window.innerWidth;
         const curAppsPerPage = appsPerPageRef.current;
-        const pages = Math.ceil(filteredItems.length / curAppsPerPage);
+        const pages = Math.ceil(curItems.length / curAppsPerPage);
 
         // Clear any existing timer
         if (pageSwitchTimerRef.current !== null) {
@@ -538,12 +535,7 @@ export function useDragAndDrop({
 
         // Handle dragging from folder to outside
         if (isDraggingFromFolder && !isFolder(currentDraggedItem)) {
-          const folderModal = elementsAtPoint.find((el) => el.classList.contains("folder-modal"));
-
-          if (
-            !folderModal ||
-            !elementsAtPoint.find((el) => el.classList.contains("folder-content"))
-          ) {
+          if (!elementsAtPoint.some((el) => el.classList.contains("folder-content"))) {
             if (curOpenFolder) {
               const appToRemove = currentDraggedItem;
               const updatedFolder = {
@@ -587,6 +579,7 @@ export function useDragAndDrop({
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
+      if (pageSwitchTimerRef.current !== null) clearTimeout(pageSwitchTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

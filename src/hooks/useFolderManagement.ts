@@ -47,6 +47,11 @@ export function useFolderManagement() {
     const folder = folders.find((f) => f.id === folderId);
     if (!folder) return;
 
+    // Distinguish an intentional deletion from a folder we have not discovered yet.
+    if (folderId === "folder-system" || folderId === "folder-utilities") {
+      localStorage.setItem("launchpad-dismissed-" + folderId, "true");
+    }
+
     // Remove folder from folders list
     const newFolders = folders.filter((f) => f.id !== folderId);
     saveFolders(newFolders);
